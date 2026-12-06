@@ -26,16 +26,14 @@ impl FlateDecoder {
         let prior_in = self.decompress.total_in();
         let prior_out = self.decompress.total_out();
 
-        let status = self
-            .decompress
-            // Safety: We **trust** flate2 to not write uninitialized bytes into buffer
-            .decompress_uninit(input.unwritten(), unsafe { output.unwritten_mut() }, flush)?;
+        // Not `decompress_uninit`: with flate2's default backend it zero-fills the whole slice on
+        // every call, while `WriteBuffer` zeroes a buffer only once.
+        let status =
+            self.decompress
+                .decompress(input.unwritten(), output.initialize_unwritten(), flush)?;
 
         input.advance((self.decompress.total_in() - prior_in) as usize);
-        // Safety: We **trust** flate2 to write bytes into buffer properly
-        unsafe {
-            output.assume_init_and_advance((self.decompress.total_out() - prior_out) as usize)
-        };
+        output.advance((self.decompress.total_out() - prior_out) as usize);
 
         Ok(status)
     }

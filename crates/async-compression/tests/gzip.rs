@@ -186,6 +186,34 @@ impl futures::io::AsyncBufRead for StalledReader {
     }
 }
 
+/// A stalled reader makes the encoder flush, and everything read so far has to come out.
+#[test]
+#[ntest::timeout(1000)]
+#[cfg(feature = "futures-io")]
+fn gzip_bufread_compress_flushes_all_input_when_reader_pending() {
+    use futures::{io::AsyncReadExt as _, FutureExt as _};
+    use std::io::Read as _;
+
+    // Incompressible, so that a block closes just before the end of the input.
+    let data: Vec<u8> = (0..31_900).map(|_| rand::random()).collect();
+    let mut encoder = bufread::Encoder::new(StalledReader {
+        data: data.clone(),
+        pos: 0,
+    });
+
+    let mut compressed = Vec::new();
+    let mut buf = [0; 8192];
+    while let Some(read) = encoder.read(&mut buf).now_or_never() {
+        compressed.extend_from_slice(&buf[..read.unwrap()]);
+    }
+
+    // The stream has no trailer yet, so this ends in an error after the last decodable byte.
+    let mut output = Vec::new();
+    let _ = flate2::read::GzDecoder::new(&compressed[..]).read_to_end(&mut output);
+    assert_eq!(output.len(), data.len());
+    assert!(output == data);
+}
+
 /// A gzip member followed by bytes too short to complete a header, on a stream that never ends.
 /// The bytes already contradict the magic, so decoding must fail instead of waiting for more.
 #[test]

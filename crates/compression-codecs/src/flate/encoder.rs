@@ -3,10 +3,15 @@ use compression_core::util::{PartialBuffer, WriteBuffer};
 use flate2::{Compress, FlushCompress, Status};
 use std::io;
 
+/// The empty stored block that ends a sync flush, without its header bits.
+const SYNC_FLUSH_TAIL: u32 = 0x0000_ffff;
+
 #[derive(Debug)]
 pub struct FlateEncoder {
     compress: Compress,
     flushed: bool,
+    /// The last four bytes written by the current flush.
+    flush_tail: u32,
 }
 
 impl FlateEncoder {
@@ -15,6 +20,7 @@ impl FlateEncoder {
         Self {
             compress: Compress::new(level, zlib_header),
             flushed: true,
+            flush_tail: 0,
         }
     }
 
@@ -51,6 +57,7 @@ impl EncodeV2 for FlateEncoder {
         output: &mut WriteBuffer<'_>,
     ) -> io::Result<()> {
         self.flushed = false;
+        self.flush_tail = 0;
         match self.encode(input, output, FlushCompress::None)? {
             Status::Ok => Ok(()),
             Status::StreamEnd => unreachable!(),
@@ -64,6 +71,8 @@ impl EncodeV2 for FlateEncoder {
         if self.flushed {
             return Ok(true);
         }
+
+        let start = output.written_len();
 
         self.encode(
             &mut PartialBuffer::new(&[][..]),
@@ -83,7 +92,16 @@ impl EncodeV2 for FlateEncoder {
             }
         }
 
-        let internal_flushed = !output.has_no_spare_space();
+        let written = &output.written()[start..];
+        for &byte in &written[written.len().saturating_sub(4)..] {
+            self.flush_tail = self.flush_tail << 8 | u32::from(byte);
+        }
+
+        // A finished sync flush ends in an empty stored block. miniz_oxide can leave output space
+        // without having got that far, and then has to be asked again:
+        // https://github.com/Frommi/miniz_oxide/issues/210
+        let internal_flushed = !output.has_no_spare_space()
+            && (written.is_empty() || self.flush_tail == SYNC_FLUSH_TAIL);
         self.flushed = internal_flushed;
         Ok(internal_flushed)
     }

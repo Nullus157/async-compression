@@ -44,7 +44,8 @@ const MAGIC: [u8; 3] = [0x1f, 0x8b, 0x08];
 
 impl Header {
     fn parse(input: &[u8; 10]) -> io::Result<Self> {
-        if input[0..3] != MAGIC {
+        // RFC 1952 requires a decompressor to reject non-zero reserved FLG bits.
+        if input[0..3] != MAGIC || input[3] & 0b1110_0000 != 0 {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
                 "Invalid gzip header",

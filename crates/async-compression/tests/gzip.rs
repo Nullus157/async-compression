@@ -261,3 +261,54 @@ fn gzip_bufread_decompress_rejects_wrong_header_crc() {
     let err = block_on(decoder.read_to_end(&mut output)).unwrap_err();
     assert_eq!(err.to_string(), "CRC computed for header does not match");
 }
+
+#[test]
+#[ntest::timeout(1000)]
+#[cfg(feature = "futures-io")]
+fn futures_gzip_rejects_reserved_flags() {
+    use futures::{executor::block_on, io::AsyncReadExt as _};
+
+    for flag in [0, 1, 0x20, 0x40, 0x80, 0xe0] {
+        let mut bytes = sync::compress(b"gzip flags");
+        bytes[3] = flag;
+        for chunk_size in [1, bytes.len()] {
+            let input = InputStream::from(bytes.chunks(chunk_size));
+            let mut decoder = bufread::Decoder::new(bufread::from(&input));
+            let mut output = Vec::new();
+            let result = block_on(decoder.read_to_end(&mut output));
+            if flag <= 1 {
+                result.unwrap();
+                assert_eq!(output, b"gzip flags");
+            } else {
+                assert_eq!(result.unwrap_err().kind(), std::io::ErrorKind::InvalidData);
+                assert!(output.is_empty());
+            }
+        }
+    }
+}
+
+#[test]
+#[ntest::timeout(1000)]
+#[cfg(feature = "tokio")]
+fn tokio_gzip_rejects_reserved_flags() {
+    use tokio::io::AsyncReadExt as _;
+    use utils::{algos::gzip::tokio::bufread, block_on};
+
+    for flag in [0, 1, 0x20, 0x40, 0x80, 0xe0] {
+        let mut bytes = sync::compress(b"gzip flags");
+        bytes[3] = flag;
+        for chunk_size in [1, bytes.len()] {
+            let input = InputStream::from(bytes.chunks(chunk_size));
+            let mut decoder = bufread::Decoder::new(bufread::from(&input));
+            let mut output = Vec::new();
+            let result = block_on(decoder.read_to_end(&mut output));
+            if flag <= 1 {
+                result.unwrap();
+                assert_eq!(output, b"gzip flags");
+            } else {
+                assert_eq!(result.unwrap_err().kind(), std::io::ErrorKind::InvalidData);
+                assert!(output.is_empty());
+            }
+        }
+    }
+}

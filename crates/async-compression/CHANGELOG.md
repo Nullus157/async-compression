@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.55](https://github.com/Nullus157/async-compression/compare/async-compression-v0.4.54...async-compression-v0.4.55) - 2026-12-16
+
+### Fixed
+
+- *(gzip)* reject reserved header flags ([#524](https://github.com/Nullus157/async-compression/pull/524))
+
 ## [0.4.54](https://github.com/Nullus157/async-compression/compare/async-compression-v0.4.53...async-compression-v0.4.54) - 2026-11-24
 
 ### Fixed

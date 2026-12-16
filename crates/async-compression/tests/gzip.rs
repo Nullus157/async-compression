@@ -312,3 +312,46 @@ fn tokio_gzip_rejects_reserved_flags() {
         }
     }
 }
+
+#[test]
+#[cfg(feature = "futures-io")]
+fn futures_gzip_rejects_incomplete_reserved_flags() {
+    use futures::{io::AsyncReadExt as _, FutureExt as _};
+
+    for flag in [0, 1, 0x1f, 0x20, 0x40, 0x80, 0xe0, 0xff] {
+        let mut header = [0; 10];
+        header[..3].copy_from_slice(&[0x1f, 0x8b, 0x08]);
+        header[3] = flag;
+        for header_len in 4..10 {
+            for multiple_members in [false, true] {
+                let mut bytes = if multiple_members {
+                    sync::compress(b"first member")
+                } else {
+                    Vec::new()
+                };
+                bytes.extend_from_slice(&header[..header_len]);
+                for chunk_size in [1, bytes.len()] {
+                    let input = futures::io::BufReader::with_capacity(
+                        chunk_size,
+                        StalledReader {
+                            data: bytes.clone(),
+                            pos: 0,
+                        },
+                    );
+                    let mut decoder = bufread::Decoder::new(input);
+                    decoder.multiple_members(multiple_members);
+                    let mut output = Vec::new();
+                    let result = decoder.read_to_end(&mut output).now_or_never();
+                    if flag & 0xe0 == 0 {
+                        assert!(result.is_none(), "valid incomplete headers need more input");
+                    } else {
+                        let error = result
+                            .expect("reserved flags must fail without waiting for more input")
+                            .unwrap_err();
+                        assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
+                    }
+                }
+            }
+        }
+    }
+}

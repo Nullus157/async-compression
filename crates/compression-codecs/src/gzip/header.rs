@@ -92,13 +92,15 @@ impl Parser {
                 State::Fixed(data) => {
                     data.copy_unwritten_from(input);
 
-                    // `MAGIC` decides validity, so reject as soon as the bytes seen so far
-                    // contradict it instead of waiting for all 10. A reader that stalls part
-                    // way through the header would otherwise never resolve, which matters for
-                    // `multiple_members` over a live stream.
+                    // Magic bytes and reserved flags decide validity, so reject as soon as the
+                    // bytes seen so far are invalid instead of waiting for all 10. A reader
+                    // that stalls part way through the header would otherwise never resolve,
+                    // which matters for `multiple_members` over a live stream.
                     let seen = data.written();
                     let checked = seen.len().min(MAGIC.len());
-                    if seen[..checked] != MAGIC[..checked] {
+                    if seen[..checked] != MAGIC[..checked]
+                        || seen.get(3).is_some_and(|flag| flag & 0b1110_0000 != 0)
+                    {
                         return Err(io::Error::new(
                             io::ErrorKind::InvalidData,
                             "Invalid gzip header",

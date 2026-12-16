@@ -42,9 +42,13 @@ pub(super) struct Parser {
 /// The fixed prefix every gzip member starts with: magic bytes plus the deflate method.
 const MAGIC: [u8; 3] = [0x1f, 0x8b, 0x08];
 
+/// Reserved bits in the gzip FLG byte.
+const RESERVED_FLAGS: u8 = 0b1110_0000;
+
 impl Header {
     fn parse(input: &[u8; 10]) -> io::Result<Self> {
-        if input[0..3] != MAGIC {
+        // RFC 1952 requires a decompressor to reject non-zero reserved FLG bits.
+        if input[0..3] != MAGIC || input[3] & RESERVED_FLAGS != 0 {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
                 "Invalid gzip header",
@@ -91,13 +95,15 @@ impl Parser {
                 State::Fixed(data) => {
                     data.copy_unwritten_from(input);
 
-                    // `MAGIC` decides validity, so reject as soon as the bytes seen so far
-                    // contradict it instead of waiting for all 10. A reader that stalls part
-                    // way through the header would otherwise never resolve, which matters for
-                    // `multiple_members` over a live stream.
+                    // Magic bytes and reserved flags decide validity, so reject as soon as the
+                    // bytes seen so far are invalid instead of waiting for all 10. A reader
+                    // that stalls part way through the header would otherwise never resolve,
+                    // which matters for `multiple_members` over a live stream.
                     let seen = data.written();
                     let checked = seen.len().min(MAGIC.len());
-                    if seen[..checked] != MAGIC[..checked] {
+                    if seen[..checked] != MAGIC[..checked]
+                        || seen.get(3).is_some_and(|flag| flag & RESERVED_FLAGS != 0)
+                    {
                         return Err(io::Error::new(
                             io::ErrorKind::InvalidData,
                             "Invalid gzip header",

@@ -347,12 +347,33 @@ macro_rules! io_test_cases {
                         assert_eq!(output, input.bytes());
                     }
 
+                    /// `poll_write` and `poll_shutdown` may be called after a `poll_flush` that
+                    /// returned `Poll::Pending`, `tokio::io::copy` does so.
+                    #[test]
+                    #[ntest::timeout(5000)]
+                    fn unfinished_flushes() {
+                        for chunks in 1..=3 {
+                            let input = InputStream::new(
+                                (0..chunks)
+                                    .map(|_| (0..40_000).map(|_| rand::random()).collect())
+                                    .collect::<Vec<Vec<u8>>>(),
+                            );
+
+                            let compressed =
+                                write::compress_with_unfinished_flushes(input.as_ref(), 200);
+                            let output = sync::decompress(&compressed);
+
+                            assert_eq!(output, input.bytes());
+                        }
+                    }
+
                     #[test]
                     fn with_level_best() {
                         let compressed = write::to_vec(
                             one_to_six_stream().as_ref(),
                             |input| Box::pin(write::Encoder::with_quality(input, Level::Best)),
                             65_536,
+                            true,
                         );
                         let output = sync::decompress(&compressed);
 
@@ -365,6 +386,7 @@ macro_rules! io_test_cases {
                             one_to_six_stream().as_ref(),
                             |input| Box::pin(write::Encoder::new(input)),
                             65_536,
+                            true,
                         );
                         let output = sync::decompress(&compressed);
 
@@ -379,6 +401,7 @@ macro_rules! io_test_cases {
                                 Box::pin(write::Encoder::with_quality(input, Level::Precise(0)))
                             },
                             65_536,
+                            true,
                         );
                         let output = sync::decompress(&compressed);
 
@@ -396,6 +419,7 @@ macro_rules! io_test_cases {
                                 ))
                             },
                             65_536,
+                            true,
                         );
                         let output = sync::decompress(&compressed);
 

@@ -92,6 +92,7 @@ macro_rules! io_tests {
                             input.as_ref(),
                             |input| Box::pin(write::Encoder::with_quality(input, level)),
                             limit,
+                            true,
                         );
                         let output = sync::decompress(&compressed);
                         assert_eq!(output, input.bytes());

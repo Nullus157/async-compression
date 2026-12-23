@@ -37,11 +37,24 @@ macro_rules! io_algo {
                         input,
                         |input| Box::pin(Encoder::with_quality(input, Level::Fastest)),
                         limit,
+                        true,
+                    )
+                }
+
+                pub fn compress_with_unfinished_flushes(
+                    input: &[Vec<u8>],
+                    limit: usize,
+                ) -> Vec<u8> {
+                    to_vec(
+                        input,
+                        |input| Box::pin(Encoder::with_quality(input, Level::Fastest)),
+                        limit,
+                        false,
                     )
                 }
 
                 pub fn decompress(input: &[Vec<u8>], limit: usize) -> Vec<u8> {
-                    to_vec(input, |input| Box::pin(Decoder::new(input)), limit)
+                    to_vec(input, |input| Box::pin(Decoder::new(input)), limit, true)
                 }
             }
         }
@@ -335,6 +348,19 @@ macro_rules! io_algo_parallel {
                         input,
                         |input| Box::pin(Encoder::parallel(input, Level::Fastest, THREADS)),
                         limit,
+                        true,
+                    )
+                }
+
+                pub fn compress_with_unfinished_flushes(
+                    input: &[Vec<u8>],
+                    limit: usize,
+                ) -> Vec<u8> {
+                    to_vec(
+                        input,
+                        |input| Box::pin(Encoder::parallel(input, Level::Fastest, THREADS)),
+                        limit,
+                        false,
                     )
                 }
 
@@ -343,6 +369,7 @@ macro_rules! io_algo_parallel {
                         input,
                         |input| Box::pin(Decoder::parallel(input, THREADS)),
                         limit,
+                        true,
                     )
                 }
             }

@@ -47,15 +47,20 @@ pub mod futures {
 
     pub mod write {
         use crate::utils::{block_on, Pin, TrackClosed};
-        use futures::io::{AsyncWrite, AsyncWriteExt as _};
+        use futures::{
+            io::{AsyncWrite, AsyncWriteExt as _},
+            FutureExt as _,
+        };
         use futures_test::io::AsyncWriteTestExt as _;
 
+        /// Flushes after every chunk. Without `finish_flush` each flush is only polled once.
         pub fn to_vec(
             input: &[Vec<u8>],
             create_writer: impl for<'a> FnOnce(
                 &'a mut (dyn AsyncWrite + Unpin),
             ) -> Pin<Box<dyn AsyncWrite + 'a>>,
             limit: usize,
+            finish_flush: bool,
         ) -> Vec<u8> {
             let mut output = Vec::new();
             {
@@ -68,7 +73,11 @@ pub mod futures {
                     let mut writer = create_writer(&mut test_writer);
                     for chunk in input {
                         block_on(writer.write_all(chunk)).unwrap();
-                        block_on(writer.flush()).unwrap();
+                        if finish_flush {
+                            block_on(writer.flush()).unwrap();
+                        } else if let Some(res) = writer.flush().now_or_never() {
+                            res.unwrap();
+                        }
                     }
                     block_on(writer.close()).unwrap();
                 }
@@ -122,15 +131,18 @@ pub mod tokio {
         use crate::utils::{
             block_on, tokio_ext::AsyncWriteTestExt as _, track_closed::TrackClosed, Pin,
         };
+        use futures::FutureExt as _;
         use std::io::Cursor;
         use tokio::io::{AsyncWrite, AsyncWriteExt as _};
 
+        /// Flushes after every chunk. Without `finish_flush` each flush is only polled once.
         pub fn to_vec(
             input: &[Vec<u8>],
             create_writer: impl for<'a> FnOnce(
                 &'a mut (dyn AsyncWrite + Unpin),
             ) -> Pin<Box<dyn AsyncWrite + 'a>>,
             limit: usize,
+            finish_flush: bool,
         ) -> Vec<u8> {
             let mut output = Cursor::new(Vec::new());
             {
@@ -143,7 +155,11 @@ pub mod tokio {
                     let mut writer = create_writer(&mut test_writer);
                     for chunk in input {
                         block_on(writer.write_all(chunk)).unwrap();
-                        block_on(writer.flush()).unwrap();
+                        if finish_flush {
+                            block_on(writer.flush()).unwrap();
+                        } else if let Some(res) = writer.flush().now_or_never() {
+                            res.unwrap();
+                        }
                     }
                     block_on(writer.shutdown()).unwrap();
                 }

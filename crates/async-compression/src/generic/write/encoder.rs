@@ -12,6 +12,8 @@ use std::{
 #[derive(Debug)]
 enum State {
     Encoding,
+    /// The encoder has started a flush which it has not finished yet.
+    Flushing,
     Finishing,
     Done,
 }
@@ -26,6 +28,14 @@ impl Default for Encoder {
         Self {
             state: State::Encoding,
         }
+    }
+}
+
+fn flush(encoder: &mut dyn EncodeV2, output: &mut WriteBuffer<'_>) -> io::Result<State> {
+    if encoder.flush(output)? {
+        Ok(State::Encoding)
+    } else {
+        Ok(State::Flushing)
     }
 }
 
@@ -46,6 +56,9 @@ impl Encoder {
                     encoder.encode(input, output)?;
                     State::Encoding
                 }
+
+                // Most encoders reject new input in the middle of a flush.
+                State::Flushing => flush(encoder, output)?,
 
                 State::Finishing | State::Done => {
                     break Poll::Ready(Err(io::Error::other("Write after close")));
@@ -87,15 +100,15 @@ impl Encoder {
             let mut output = ready!(writer.as_mut().poll_partial_flush_buf(cx))?;
             let output = &mut output.write_buffer;
 
-            let done = match self.state {
-                State::Encoding => encoder.flush(output)?,
+            self.state = match self.state {
+                State::Encoding | State::Flushing => flush(encoder, output)?,
 
                 State::Finishing | State::Done => {
                     break Poll::Ready(Err(io::Error::other("Flush after close")));
                 }
             };
 
-            if done {
+            if let State::Encoding = self.state {
                 break Poll::Ready(Ok(()));
             }
         }
@@ -119,6 +132,8 @@ impl Encoder {
                         State::Finishing
                     }
                 }
+
+                State::Flushing => flush(encoder, output)?,
 
                 State::Done => State::Done,
             };

@@ -138,6 +138,10 @@ name = "lzma"
 required-features = ["lzma"]
 
 [[test]]
+name = "reader-error"
+required-features = ["gzip", "tokio", "futures-io"]
+
+[[test]]
 name = "xz"
 required-features = ["xz"]
 

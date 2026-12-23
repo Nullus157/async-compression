@@ -16,17 +16,34 @@ enum State {
 #[derive(Debug)]
 pub struct Encoder {
     state: State,
+    /// Error of the inner reader which is returned after the data that was read before it.
+    reader_error: Option<AssertUnwindSafe<std::io::Error>>,
 }
 
 impl Default for Encoder {
     fn default() -> Self {
         Self {
             state: State::Encoding(0),
+            reader_error: None,
         }
     }
 }
 
 impl Encoder {
+    /// Returns `err` from this read, or from the next one if there is already some output.
+    pub fn on_reader_error(&mut self, err: std::io::Error, output: &WriteBuffer<'_>) -> Result<()> {
+        if output.written_len() > 0 {
+            self.reader_error = Some(AssertUnwindSafe(err));
+            Ok(())
+        } else {
+            Err(err)
+        }
+    }
+
+    pub fn take_reader_error(&mut self) -> Option<std::io::Error> {
+        self.reader_error.take().map(|err| err.0)
+    }
+
     /// `input` - should be `None` if `Poll::Pending`.
     pub fn do_poll_read(
         &mut self,
@@ -185,6 +202,10 @@ macro_rules! impl_encoder {
             cx: &mut Context<'_>,
             output: &mut WriteBuffer<'_>,
         ) -> Poll<Result<()>> {
+            if let Some(err) = inner.take_reader_error() {
+                return Poll::Ready(Err(err));
+            }
+
             if let ControlFlow::Break(res) = inner.do_poll_read(output, encoder, None) {
                 return Poll::Ready(res);
             }
@@ -192,7 +213,10 @@ macro_rules! impl_encoder {
             loop {
                 let mut input = match reader.as_mut().poll_fill_buf(cx) {
                     Poll::Pending => None,
-                    Poll::Ready(res) => Some(PartialBuffer::new(res?)),
+                    Poll::Ready(Ok(input)) => Some(PartialBuffer::new(input)),
+                    Poll::Ready(Err(err)) => {
+                        return Poll::Ready(inner.on_reader_error(err, output))
+                    }
                 };
 
                 let control_flow = inner.do_poll_read(output, encoder, input.as_mut());

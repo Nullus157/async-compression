@@ -17,6 +17,8 @@ enum State {
 pub struct Decoder {
     state: State,
     multiple_members: bool,
+    /// Error of the inner reader which is returned after the data that was read before it.
+    reader_error: Option<AssertUnwindSafe<std::io::Error>>,
 }
 
 impl Default for Decoder {
@@ -24,6 +26,7 @@ impl Default for Decoder {
         Self {
             state: State::Decoding,
             multiple_members: false,
+            reader_error: None,
         }
     }
 }
@@ -31,6 +34,20 @@ impl Default for Decoder {
 impl Decoder {
     pub fn multiple_members(&mut self, enabled: bool) {
         self.multiple_members = enabled;
+    }
+
+    /// Returns `err` from this read, or from the next one if there is already some output.
+    pub fn on_reader_error(&mut self, err: std::io::Error, output: &WriteBuffer<'_>) -> Result<()> {
+        if output.written_len() > 0 {
+            self.reader_error = Some(AssertUnwindSafe(err));
+            Ok(())
+        } else {
+            Err(err)
+        }
+    }
+
+    pub fn take_reader_error(&mut self) -> Option<std::io::Error> {
+        self.reader_error.take().map(|err| err.0)
     }
 
     pub fn do_poll_read(
@@ -203,6 +220,10 @@ macro_rules! impl_decoder {
             cx: &mut Context<'_>,
             output: &mut WriteBuffer<'_>,
         ) -> Poll<Result<()>> {
+            if let Some(err) = inner.take_reader_error() {
+                return Poll::Ready(Err(err));
+            }
+
             if let ControlFlow::Break(res) =
                 inner.do_poll_read(output, decoder, &mut PartialBuffer::new(&[][..]), true)
             {
@@ -210,8 +231,11 @@ macro_rules! impl_decoder {
             }
 
             loop {
-                let mut input = PartialBuffer::new(match reader.as_mut().poll_fill_buf(cx)? {
-                    Poll::Ready(input) => input,
+                let mut input = PartialBuffer::new(match reader.as_mut().poll_fill_buf(cx) {
+                    Poll::Ready(Ok(input)) => input,
+                    Poll::Ready(Err(err)) => {
+                        return Poll::Ready(inner.on_reader_error(err, output))
+                    }
                     Poll::Pending if output.written().is_empty() => return Poll::Pending,
                     _ => return Poll::Ready(Ok(())),
                 });

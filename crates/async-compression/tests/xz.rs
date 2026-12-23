@@ -56,3 +56,66 @@ fn bufread_multiple_members_with_invalid_padding() {
     let mut output = Vec::new();
     assert!(block_on(decoder.read_to_end(&mut output)).is_err());
 }
+
+#[cfg(feature = "futures-io")]
+fn decode_members(chunks: Vec<Vec<u8>>) -> std::io::Result<Vec<u8>> {
+    let input = InputStream::from(chunks);
+    let mut decoder = bufread::Decoder::new(bufread::from(&input));
+    decoder.multiple_members(true);
+
+    let mut output = Vec::new();
+    block_on(decoder.read_to_end(&mut output)).map(|_| output)
+}
+
+/// Where the reads split the padding must not matter.
+#[test]
+#[ntest::timeout(1000)]
+#[cfg(feature = "futures-io")]
+fn bufread_multiple_members_with_split_padding() {
+    let first = sync::compress(&[1, 2, 3, 4, 5, 6]);
+    let second = sync::compress(&[6, 5, 4, 3, 2, 1]);
+
+    for padding in 0..=9 {
+        let compressed = [&first[..], &vec![0; padding], &second[..]].concat();
+
+        for split in 0..=padding {
+            let (head, tail) = compressed.split_at(first.len() + split);
+            let result = decode_members(vec![head.to_vec(), tail.to_vec()]);
+
+            if padding % 4 == 0 {
+                assert_eq!(
+                    result.unwrap(),
+                    &[1, 2, 3, 4, 5, 6, 6, 5, 4, 3, 2, 1][..],
+                    "{} bytes of padding split at {}",
+                    padding,
+                    split
+                );
+            } else {
+                assert!(
+                    result.is_err(),
+                    "{} bytes of padding split at {}",
+                    padding,
+                    split
+                );
+            }
+        }
+    }
+}
+
+#[test]
+#[ntest::timeout(1000)]
+#[cfg(feature = "futures-io")]
+fn bufread_trailing_padding() {
+    let stream = sync::compress(&[1, 2, 3, 4, 5, 6]);
+
+    for padding in 0..=9 {
+        let whole = [&stream[..], &vec![0; padding]].concat();
+        let mut bytewise = vec![stream.clone()];
+        bytewise.extend(vec![vec![0]; padding]);
+
+        for chunks in [vec![whole], bytewise] {
+            let result = decode_members(chunks);
+            assert_eq!(result.is_ok(), padding % 4 == 0, "{padding}: {result:?}");
+        }
+    }
+}

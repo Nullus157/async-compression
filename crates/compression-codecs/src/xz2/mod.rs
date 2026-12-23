@@ -13,13 +13,12 @@ use compression_core::util::{PartialBuffer, WriteBuffer};
 use liblzma::stream::{Action, Status, Stream};
 use std::io;
 
-/// Return `Ok(true)` if stream ends.
-fn process_stream(
+fn process(
     stream: &mut Stream,
     input: &mut PartialBuffer<&[u8]>,
     output: &mut WriteBuffer<'_>,
     action: Action,
-) -> io::Result<bool> {
+) -> io::Result<Status> {
     let previous_in = stream.total_in() as usize;
     let previous_out = stream.total_out() as usize;
 
@@ -31,7 +30,17 @@ fn process_stream(
     // Safety: We **trust** liblzma to write bytes into the buffer properly
     unsafe { output.assume_init_and_advance(stream.total_out() as usize - previous_out) };
 
-    match status {
+    Ok(status)
+}
+
+/// Return `Ok(true)` if stream ends.
+fn process_stream(
+    stream: &mut Stream,
+    input: &mut PartialBuffer<&[u8]>,
+    output: &mut WriteBuffer<'_>,
+    action: Action,
+) -> io::Result<bool> {
+    match process(stream, input, output, action)? {
         Status::Ok => Ok(false),
         Status::StreamEnd => Ok(true),
         Status::GetCheck => Err(io::Error::other("Unexpected lzma integrity check")),

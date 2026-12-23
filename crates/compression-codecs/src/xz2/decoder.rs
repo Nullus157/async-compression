@@ -1,6 +1,10 @@
-use crate::{lzma::params::LzmaDecoderParams, xz2::process_stream, DecodeV2, DecodedSize};
+use crate::{
+    lzma::params::LzmaDecoderParams,
+    xz2::{process, process_stream},
+    DecodeV2, DecodedSize,
+};
 use compression_core::util::{PartialBuffer, WriteBuffer};
-use liblzma::stream::{Action, Stream};
+use liblzma::stream::{Action, Status, Stream};
 use std::{
     convert::TryFrom,
     fmt,
@@ -68,18 +72,41 @@ impl DecodeV2 for Xz2Decoder {
         process_stream(&mut self.stream, input, output, Action::Run)
     }
 
-    fn flush(&mut self, _output: &mut WriteBuffer<'_>) -> io::Result<bool> {
-        // While decoding flush is a noop
-        Ok(true)
+    fn flush(&mut self, output: &mut WriteBuffer<'_>) -> io::Result<bool> {
+        // The input can be used up while there is still decoded data that did not fit into the
+        // last output buffer.
+        while !output.has_no_spare_space() {
+            // Without input and without anything left to write this returns `Status::MemNeeded`
+            // (`LZMA_BUF_ERROR`), which is not fatal: decoding can go on with more input.
+            let status = process(
+                &mut self.stream,
+                &mut PartialBuffer::new(&[]),
+                output,
+                Action::Run,
+            )?;
+            if let Status::MemNeeded | Status::StreamEnd = status {
+                return Ok(true);
+            }
+        }
+
+        Ok(false)
     }
 
     fn finish(&mut self, output: &mut WriteBuffer<'_>) -> io::Result<bool> {
-        process_stream(
+        match process(
             &mut self.stream,
             &mut PartialBuffer::new(&[]),
             output,
             Action::Finish,
-        )
+        )? {
+            // `LZMA_BUF_ERROR`, the decoder waits for more input. It is returned right away if the
+            // last call was a `flush` without anything to write.
+            Status::MemNeeded => Err(io::Error::new(
+                io::ErrorKind::UnexpectedEof,
+                "reached unexpected EOF",
+            )),
+            status => Ok(matches!(status, Status::StreamEnd)),
+        }
     }
 }
 

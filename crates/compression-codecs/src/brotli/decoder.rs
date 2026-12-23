@@ -111,7 +111,10 @@ impl DecodeV2 for BrotliDecoder {
 
     fn flush(&mut self, output: &mut WriteBuffer<'_>) -> io::Result<bool> {
         match self.decode(&mut PartialBuffer::new(&[][..]), output)? {
-            BrotliResult::ResultSuccess | BrotliResult::NeedsMoreInput => Ok(true),
+            BrotliResult::ResultSuccess => Ok(true),
+            // Without input this is also returned when there is more to write than fits into
+            // `output`.
+            BrotliResult::NeedsMoreInput => Ok(!output.has_no_spare_space()),
             BrotliResult::NeedsMoreOutput => Ok(false),
             BrotliResult::ResultFailure => unreachable!(),
         }
@@ -121,6 +124,8 @@ impl DecodeV2 for BrotliDecoder {
         match self.decode(&mut PartialBuffer::new(&[][..]), output)? {
             BrotliResult::ResultSuccess => Ok(true),
             BrotliResult::NeedsMoreOutput => Ok(false),
+            // See `flush`, write out everything that was decoded before reporting the error.
+            BrotliResult::NeedsMoreInput if output.has_no_spare_space() => Ok(false),
             BrotliResult::NeedsMoreInput => Err(io::Error::new(
                 io::ErrorKind::UnexpectedEof,
                 "reached unexpected EOF",

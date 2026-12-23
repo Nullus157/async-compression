@@ -57,6 +57,23 @@ fn write_decoder_flush_writes_all_decoded_data() {
     });
 }
 
+/// Truncated (or empty) input used to be reported as `OutOfMemory`.
+#[test]
+#[ntest::timeout(1000)]
+#[cfg(feature = "futures-io")]
+fn bufread_truncated_is_unexpected_eof() {
+    let compressed = sync::compress(&[7; 1000]);
+
+    for len in 0..compressed.len() {
+        let input = InputStream::from(vec![compressed[..len].to_vec()]);
+        let mut decoder = bufread::Decoder::new(bufread::from(&input));
+
+        let mut output = Vec::new();
+        let err = block_on(decoder.read_to_end(&mut output)).unwrap_err();
+        assert_eq!(err.kind(), std::io::ErrorKind::UnexpectedEof, "len {len}");
+    }
+}
+
 #[test]
 #[ntest::timeout(1000)]
 #[cfg(feature = "futures-io")]

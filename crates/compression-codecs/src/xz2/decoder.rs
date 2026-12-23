@@ -99,6 +99,8 @@ impl DecodeV2 for Xz2Decoder {
             output,
             Action::Finish,
         )? {
+            // `LZMA_BUF_ERROR`, but the decoder may only be waiting for more output space.
+            Status::MemNeeded if output.has_no_spare_space() => Ok(false),
             // `LZMA_BUF_ERROR`, the decoder waits for more input. It is returned right away if the
             // last call was a `flush` without anything to write.
             Status::MemNeeded => Err(io::Error::new(
@@ -119,12 +121,90 @@ impl DecodedSize for Xz2Decoder {
 
 #[cfg(test)]
 mod tests {
-    use std::convert::TryFrom;
+    use std::{convert::TryFrom, io};
+
+    use compression_core::{
+        util::{PartialBuffer, WriteBuffer},
+        Level,
+    };
 
     use crate::{
         lzma::params::{LzmaDecoderParams, LzmaFilter, LzmaFilters, LzmaOptions},
-        Xz2Decoder,
+        DecodeV2, EncodeV2, Xz2Decoder, Xz2Encoder, Xz2FileFormat,
     };
+
+    fn compress(format: Xz2FileFormat, data: &[u8]) -> Vec<u8> {
+        let mut encoder = Xz2Encoder::new(format, Level::Fastest);
+        let mut buf = vec![0; data.len() + 1024];
+        let mut output = WriteBuffer::new_initialized(&mut buf);
+        let mut input = PartialBuffer::new(data);
+        while !input.unwritten().is_empty() {
+            encoder.encode(&mut input, &mut output).unwrap();
+        }
+        while !encoder.finish(&mut output).unwrap() {}
+        output.written().to_vec()
+    }
+
+    /// Calling `decode` repeatedly without any input or without any output space is not an error,
+    /// the decoder just waits for more of either.
+    #[test]
+    fn decode_without_progress_is_not_an_error() {
+        for format in [Xz2FileFormat::Xz, Xz2FileFormat::Lzma] {
+            let data = [7; 1000];
+            let compressed = compress(format, &data);
+            let (head, tail) = compressed.split_at(compressed.len() / 2);
+
+            let mut decoder = Xz2Decoder::new(u64::MAX);
+            let mut buf = [0; 2000];
+            let mut output = WriteBuffer::new_initialized(&mut buf);
+
+            let mut input = PartialBuffer::new(head);
+            while !input.unwritten().is_empty() {
+                assert!(!decoder.decode(&mut input, &mut output).unwrap());
+            }
+            for _ in 0..3 {
+                let mut input = PartialBuffer::new(&[][..]);
+                assert!(!decoder.decode(&mut input, &mut output).unwrap());
+            }
+
+            let mut input = PartialBuffer::new(tail);
+            for _ in 0..3 {
+                let mut output = WriteBuffer::new_initialized(&mut []);
+                assert!(!decoder.decode(&mut input, &mut output).unwrap());
+            }
+            while !decoder.decode(&mut input, &mut output).unwrap() {}
+            assert_eq!(output.written(), data);
+        }
+    }
+
+    #[test]
+    fn finish_truncated_stream_is_unexpected_eof() {
+        for format in [Xz2FileFormat::Xz, Xz2FileFormat::Lzma] {
+            let compressed = compress(format, &[7; 1000]);
+
+            let mut decoder = Xz2Decoder::new(u64::MAX);
+            let mut buf = [0; 2000];
+            let mut output = WriteBuffer::new_initialized(&mut buf);
+            let mut input = PartialBuffer::new(&compressed[..compressed.len() / 2]);
+            while !input.unwritten().is_empty() {
+                assert!(!decoder.decode(&mut input, &mut output).unwrap());
+            }
+
+            // Without output space the decoder can't tell whether the stream is complete.
+            for _ in 0..3 {
+                let mut output = WriteBuffer::new_initialized(&mut []);
+                assert!(!decoder.finish(&mut output).unwrap());
+            }
+
+            let err = loop {
+                match decoder.finish(&mut output) {
+                    Ok(finished) => assert!(!finished),
+                    Err(err) => break err,
+                }
+            };
+            assert_eq!(err.kind(), io::ErrorKind::UnexpectedEof);
+        }
+    }
 
     #[test]
     fn test_lzma_decoder_from_params() {

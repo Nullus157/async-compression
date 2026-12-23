@@ -87,7 +87,15 @@ impl DecodeV2 for ZstdDecoder {
         // Note: stream_ended is not updated here because zstd's flush only flushes
         // buffered output and doesn't indicate stream completion. Stream completion
         // is detected in decode() when status.remaining == 0.
-        self.decoder.flush(output)
+
+        // As in `decode`, do not call zstd again when it only waits for input.
+        if self.needs_input {
+            return Ok(true);
+        }
+        let before = output.written_len();
+        let flushed = self.decoder.flush(output)?;
+        self.needs_input = output.written_len() == before && !output.has_no_spare_space();
+        Ok(flushed)
     }
 
     fn finish(&mut self, output: &mut WriteBuffer<'_>) -> Result<bool> {

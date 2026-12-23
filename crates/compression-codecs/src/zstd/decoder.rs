@@ -7,11 +7,7 @@ use compression_core::{
     util::{PartialBuffer, WriteBuffer},
 };
 use libzstd::stream::raw::Decoder;
-use std::{
-    convert::TryInto,
-    io::{self, Result},
-};
-use zstd_safe::get_error_name;
+use std::io::{self, Result};
 
 #[derive(Debug)]
 pub struct ZstdDecoder {
@@ -109,12 +105,49 @@ impl DecodeV2 for ZstdDecoder {
 }
 
 impl DecodedSize for ZstdDecoder {
+    /// Returns the size stored in the header of the first frame, which is an error if it has none.
+    ///
+    /// This is only what the header claims, do not allocate that much for untrusted input.
     fn decoded_size(input: &[u8]) -> Result<u64> {
-        zstd_safe::find_frame_compressed_size(input)
-            .map_err(|error_code| io::Error::other(get_error_name(error_code)))
-            .and_then(|size| {
-                size.try_into()
-                    .map_err(|_| io::Error::from(io::ErrorKind::FileTooLarge))
-            })
+        match zstd_safe::get_frame_content_size(input) {
+            Ok(Some(size)) => Ok(size),
+            Ok(None) => Err(io::Error::other(
+                "zstd frame header does not contain the decoded size",
+            )),
+            Err(_) => Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "invalid zstd frame header",
+            )),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ZstdDecoder;
+    use crate::DecodedSize;
+    use std::io::Write as _;
+
+    #[test]
+    fn decoded_size_is_the_uncompressed_size() {
+        for size in [0, 1, 300, 100_000] {
+            let compressed = libzstd::bulk::compress(&vec![7; size], 0).unwrap();
+            assert_eq!(ZstdDecoder::decoded_size(&compressed).unwrap(), size as u64);
+        }
+    }
+
+    #[test]
+    fn decoded_size_missing_from_header() {
+        let mut encoder = libzstd::stream::write::Encoder::new(Vec::new(), 0).unwrap();
+        encoder.include_contentsize(false).unwrap();
+        encoder.write_all(&[7; 1000]).unwrap();
+        let compressed = encoder.finish().unwrap();
+        assert!(ZstdDecoder::decoded_size(&compressed).is_err());
+    }
+
+    #[test]
+    fn decoded_size_invalid_header() {
+        assert!(ZstdDecoder::decoded_size(b"not a zstd frame").is_err());
+        assert!(ZstdDecoder::decoded_size(&[]).is_err());
     }
 }

@@ -114,3 +114,42 @@ impl EncodeV2 for Xz2Encoder {
         )
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Calling the encoder repeatedly without any input or without any output space is not an
+    /// error, the encoder just waits for more of either.
+    #[test]
+    fn no_progress_is_not_an_error() {
+        let mut encoder = Xz2Encoder::new(Xz2FileFormat::Xz, Level::Fastest);
+        let mut buf = [0; 2000];
+        let mut output = WriteBuffer::new_initialized(&mut buf);
+
+        for _ in 0..3 {
+            let mut input = PartialBuffer::new(&[][..]);
+            encoder.encode(&mut input, &mut output).unwrap();
+        }
+
+        let mut input = PartialBuffer::new(&[7; 1000][..]);
+        while !input.unwritten().is_empty() {
+            encoder.encode(&mut input, &mut output).unwrap();
+        }
+
+        for _ in 0..3 {
+            let mut output = WriteBuffer::new_initialized(&mut []);
+            assert!(!encoder.flush(&mut output).unwrap());
+        }
+        while !encoder.flush(&mut output).unwrap() {}
+
+        for _ in 0..3 {
+            let mut output = WriteBuffer::new_initialized(&mut []);
+            assert!(!encoder.finish(&mut output).unwrap());
+        }
+        while !encoder.finish(&mut output).unwrap() {}
+
+        let decoded = liblzma::decode_all(output.written()).unwrap();
+        assert_eq!(decoded, [7; 1000]);
+    }
+}

@@ -44,6 +44,8 @@ fn process_stream(
         Status::Ok => Ok(false),
         Status::StreamEnd => Ok(true),
         Status::GetCheck => Err(io::Error::other("Unexpected lzma integrity check")),
-        Status::MemNeeded => Err(io::ErrorKind::OutOfMemory.into()),
+        // `LZMA_BUF_ERROR`: no progress is possible without more input or more output space. This is
+        // not fatal and has nothing to do with memory, running out of memory is an `Err` above.
+        Status::MemNeeded => Ok(false),
     }
 }

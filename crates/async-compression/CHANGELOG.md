@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.55](https://github.com/Nullus157/async-compression/compare/async-compression-v0.4.54...async-compression-v0.4.55) - 2026-12-24
+
+### Fixed
+
+- *(xz)* don't report a lack of progress as `OutOfMemory` ([#534](https://github.com/Nullus157/async-compression/pull/534))
+- *(xz)* write all decoded data when flushing the decoder ([#531](https://github.com/Nullus157/async-compression/pull/531))
+- *(xz)* count stream padding across reads ([#532](https://github.com/Nullus157/async-compression/pull/532))
+- *(brotli)* write all decoded data when flushing the decoder ([#530](https://github.com/Nullus157/async-compression/pull/530))
+- *(write)* finish a pending flush before encoding more data ([#528](https://github.com/Nullus157/async-compression/pull/528))
+- *(gzip)* reject reserved header flags ([#524](https://github.com/Nullus157/async-compression/pull/524))
+
 ## [0.4.54](https://github.com/Nullus157/async-compression/compare/async-compression-v0.4.53...async-compression-v0.4.54) - 2026-11-24
 
 ### Fixed

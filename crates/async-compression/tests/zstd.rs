@@ -131,3 +131,27 @@ mod pending {
         stream.into_async_read()
     });
 }
+
+/// Flushing the decoder while it waits for input must not use up zstd's no-progress budget either.
+#[cfg(feature = "tokio")]
+#[test]
+#[ntest::timeout(1000)]
+fn write_decoder_repeated_flush() {
+    use ::tokio::io::AsyncWriteExt as _;
+    use utils::{algos::zstd::sync, block_on};
+
+    let data: Vec<u8> = (0..4096).map(|_| rand::random()).collect();
+    let compressed = sync::compress(&data);
+
+    block_on(async {
+        let mut decoder = async_compression::tokio::write::ZstdDecoder::new(Vec::new());
+        for chunk in compressed.chunks(1024) {
+            decoder.write_all(chunk).await.unwrap();
+            for _ in 0..32 {
+                decoder.flush().await.unwrap();
+            }
+        }
+        decoder.shutdown().await.unwrap();
+        assert_eq!(decoder.into_inner(), data);
+    });
+}

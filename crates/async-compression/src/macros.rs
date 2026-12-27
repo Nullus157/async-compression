@@ -263,6 +263,25 @@ macro_rules! algos {
                     ),
                 })
             }
+
+            /// Sets the total size of the uncompressed data, which is then written to the frame
+            /// header as the `Frame_Content_Size`.
+            ///
+            /// Some decoders need this value to decompress the data in a single operation. It is
+            /// left out if [`CParameter::content_size_flag()`] is set to `false`.
+            ///
+            /// This must be called before any data is encoded. Encoding fails if the data turns
+            /// out to have another size. `None` means that the size is not known, which is the
+            /// default.
+            ///
+            /// # Errors
+            ///
+            /// Returns error when encoding has already started.
+            ///
+            /// [`CParameter::content_size_flag()`]: crate::codecs::zstd::params::CParameter::content_size_flag
+            pub fn set_pledged_src_size(&mut self, pledged_src_size: Option<u64>) -> ::std::io::Result<()> {
+                self.inner.get_encoder_mut().set_pledged_src_size(pledged_src_size)
+            }
         }
         { @dec
             /// Creates a new decoder, using the specified parameters, which will read compressed

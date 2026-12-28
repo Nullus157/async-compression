@@ -131,3 +131,105 @@ mod pending {
         stream.into_async_read()
     });
 }
+
+#[cfg(any(feature = "tokio", feature = "futures-io"))]
+mod pledged_src_size {
+    macro_rules! pledged_src_size_tests {
+        ($runtime:ident, $feature:literal, $close:ident) => {
+            #[cfg(feature = $feature)]
+            mod $runtime {
+                use ::$runtime::io::{AsyncReadExt as _, AsyncWriteExt as _};
+                use async_compression::{
+                    $runtime::{bufread, write},
+                    zstd::CParameter,
+                    Level,
+                };
+                use std::io;
+
+                const DATA: &[u8] = &[b'x'; 100_000];
+
+                fn content_size(frame: &[u8]) -> Option<u64> {
+                    zstd_safe::get_frame_content_size(frame).unwrap()
+                }
+
+                async fn write(
+                    mut encoder: write::ZstdEncoder<Vec<u8>>,
+                    size: Option<u64>,
+                ) -> io::Result<Vec<u8>> {
+                    encoder.set_pledged_src_size(size)?;
+                    for chunk in DATA.chunks(30_000) {
+                        encoder.write_all(chunk).await?;
+                    }
+                    encoder.$close().await?;
+                    Ok(encoder.into_inner())
+                }
+
+                async fn read(size: Option<u64>) -> io::Result<Vec<u8>> {
+                    let mut encoder = bufread::ZstdEncoder::new(DATA);
+                    encoder.set_pledged_src_size(size)?;
+                    let mut output = Vec::new();
+                    encoder.read_to_end(&mut output).await?;
+                    Ok(output)
+                }
+
+                #[test]
+                #[ntest::timeout(10000)]
+                fn is_written_to_the_frame_header() {
+                    ::futures::executor::block_on(async {
+                        for size in [None, Some(DATA.len() as u64)] {
+                            let written = write(write::ZstdEncoder::new(Vec::new()), size).await;
+                            for frame in [written.unwrap(), read(size).await.unwrap()] {
+                                assert_eq!(content_size(&frame), size);
+                                assert_eq!(libzstd::decode_all(frame.as_slice()).unwrap(), DATA);
+                            }
+                        }
+                    });
+                }
+
+                #[test]
+                #[ntest::timeout(10000)]
+                fn is_left_out_without_the_content_size_flag() {
+                    ::futures::executor::block_on(async {
+                        let encoder = write::ZstdEncoder::with_quality_and_params(
+                            Vec::new(),
+                            Level::Default,
+                            &[CParameter::content_size_flag(false)],
+                        );
+                        let frame = write(encoder, Some(DATA.len() as u64)).await.unwrap();
+                        assert_eq!(content_size(&frame), None);
+                        assert_eq!(libzstd::decode_all(frame.as_slice()).unwrap(), DATA);
+                    });
+                }
+
+                #[test]
+                #[ntest::timeout(10000)]
+                fn wrong_size_is_an_error() {
+                    ::futures::executor::block_on(async {
+                        for size in [0, DATA.len() as u64 - 1, DATA.len() as u64 + 1] {
+                            let encoder = write::ZstdEncoder::new(Vec::new());
+                            write(encoder, Some(size)).await.unwrap_err();
+                            read(Some(size)).await.unwrap_err();
+                        }
+                    });
+                }
+
+                #[test]
+                #[ntest::timeout(10000)]
+                fn is_an_error_after_encoding_has_started() {
+                    ::futures::executor::block_on(async {
+                        let mut encoder = write::ZstdEncoder::new(Vec::new());
+                        encoder.write_all(b"x").await.unwrap();
+                        encoder.set_pledged_src_size(Some(1)).unwrap_err();
+
+                        let mut encoder = bufread::ZstdEncoder::new(DATA);
+                        encoder.read_exact(&mut [0]).await.unwrap();
+                        encoder.set_pledged_src_size(Some(1)).unwrap_err();
+                    });
+                }
+            }
+        };
+    }
+
+    pledged_src_size_tests!(tokio, "tokio", shutdown);
+    pledged_src_size_tests!(futures, "futures-io", close);
+}

@@ -173,6 +173,11 @@ macro_rules! impl_encoder {
                 &self.encoder
             }
 
+            #[allow(dead_code)] // only used by the zstd encoder
+            pub(crate) fn get_encoder_mut(&mut self) -> &mut E {
+                &mut self.encoder
+            }
+
             pub fn into_inner(self) -> R {
                 self.reader
             }

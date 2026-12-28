@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.56](https://github.com/Nullus157/async-compression/compare/async-compression-v0.4.55...async-compression-v0.4.56) - 2026-12-28
+
+### Added
+
+- *(zstd)* add `set_pledged_src_size` to the encoders ([#535](https://github.com/Nullus157/async-compression/pull/535))
+
 ## [0.4.55](https://github.com/Nullus157/async-compression/compare/async-compression-v0.4.54...async-compression-v0.4.55) - 2026-12-24
 
 ### Fixed

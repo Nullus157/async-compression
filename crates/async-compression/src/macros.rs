@@ -274,11 +274,16 @@ macro_rules! algos {
             /// out to have another size. `None` means that the size is not known, which is the
             /// default.
             ///
+            /// The size is not checked if no data is encoded at all. With [`CParameter::nb_workers()`]
+            /// and zstd 1.5.7 or older, a wrong size may not be reported, and the output is then
+            /// corrupt.
+            ///
             /// # Errors
             ///
             /// Returns error when encoding has already started.
             ///
             /// [`CParameter::content_size_flag()`]: crate::codecs::zstd::params::CParameter::content_size_flag
+            /// [`CParameter::nb_workers()`]: crate::codecs::zstd::params::CParameter::nb_workers
             pub fn set_pledged_src_size(&mut self, pledged_src_size: Option<u64>) -> ::std::io::Result<()> {
                 self.inner.get_encoder_mut().set_pledged_src_size(pledged_src_size)
             }

@@ -43,6 +43,9 @@ impl ZstdEncoder {
     /// This must be called before any data is encoded. Encoding fails if the data turns out to
     /// have another size. `None` means that the size is not known, which is the default.
     ///
+    /// The size is not checked if no data is encoded at all. With `CParameter::nb_workers()` and
+    /// zstd 1.5.7 or older, a wrong size may not be reported, and the output is then corrupt.
+    ///
     /// # Errors
     ///
     /// Returns error when encoding has already started.

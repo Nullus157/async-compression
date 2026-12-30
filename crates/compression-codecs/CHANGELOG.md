@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.52](https://github.com/Nullus157/async-compression/compare/compression-codecs-v0.4.51...compression-codecs-v0.4.52) - 2026-12-30
+
+### Added
+
+- *(zstd)* add `ZstdEncoder::reinit` to reuse the zstd context ([#537](https://github.com/Nullus157/async-compression/pull/537))
+
+### Fixed
+
+- *(zstd)* avoid no-progress errors when flushing the decoder ([#539](https://github.com/Nullus157/async-compression/pull/539))
+
 ## [0.4.51](https://github.com/Nullus157/async-compression/compare/compression-codecs-v0.4.50...compression-codecs-v0.4.51) - 2026-12-28
 
 ### Added

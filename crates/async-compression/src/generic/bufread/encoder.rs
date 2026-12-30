@@ -1,7 +1,7 @@
-use super::DeferredError;
 use crate::{
     codecs::EncodeV2,
     core::util::{PartialBuffer, WriteBuffer},
+    generic::DeferredError,
 };
 use std::{io::Result, ops::ControlFlow, panic::AssertUnwindSafe};
 
@@ -212,7 +212,7 @@ macro_rules! impl_encoder {
                     Poll::Pending => None,
                     Poll::Ready(Ok(input)) => Some(PartialBuffer::new(input)),
                     Poll::Ready(Err(err)) => {
-                        return Poll::Ready(inner.reader_error.defer(err, output))
+                        return Poll::Ready(inner.reader_error.defer(err, output.written_len() > 0))
                     }
                 };
 

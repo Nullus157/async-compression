@@ -15,7 +15,7 @@ jobs:
         toolchain: nightly
         components: miri
         build-warnings: allow
-    - uses: taiki-e/install-action@86f7a0ffb25f40114606501a311ebcfaf882ea32 # v2.88.0
+    - uses: taiki-e/install-action@fa9a24974447b01f323a039fb99616ba813a2037 # v2.91.10
       with: { tool: cargo-nextest }
     - run: cargo miri setup
     - run: cargo miri nextest run -p compression-core

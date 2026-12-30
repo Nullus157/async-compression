@@ -65,6 +65,31 @@ macro_rules! io_test_cases {
                         assert_eq!(output, input.bytes());
                     }
 
+                    /// The encoder must only flush when the reader is pending. `&[u8]` never is, so
+                    /// reading a few bytes at a time must not make the output any larger.
+                    #[test]
+                    #[ntest::timeout(10000)]
+                    fn small_reads_do_not_flush() {
+                        // Few distinct bytes in random order: compressible, but the encoder has
+                        // output to write while there is input left.
+                        let data: Vec<u8> = (0..100_000)
+                            .map(|_| b"abcdefgh"[rand::random::<u8>() as usize % 8])
+                            .collect();
+                        let compress = |chunk_size, max_len| {
+                            let encoder = bufread::Encoder::with_quality(&data[..], Level::Fastest);
+                            read::to_vec_chunked(encoder, chunk_size, max_len)
+                        };
+
+                        let len = compress(2 * data.len(), 2 * data.len()).len();
+                        // Some encoders end their blocks depending on the free output space.
+                        let max_len = len + len / 100;
+
+                        for chunk_size in [1, 5, 64, 4096] {
+                            let compressed = compress(chunk_size, max_len);
+                            assert!(sync::decompress(&compressed) == data);
+                        }
+                    }
+
                     #[test]
                     fn with_level_best() {
                         let encoder = bufread::Encoder::with_quality(

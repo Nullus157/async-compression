@@ -2,7 +2,7 @@ macro_rules! io_algo {
     ($impl:ident, $algo:ident($encoder:ident, $decoder:ident)) => {
         pub mod $impl {
             pub mod read {
-                pub use crate::utils::impls::$impl::read::{poll_read, to_vec};
+                pub use crate::utils::impls::$impl::read::{poll_read, to_vec, to_vec_chunked};
             }
 
             pub mod bufread {
@@ -311,7 +311,7 @@ macro_rules! io_algo_parallel {
             const THREADS: std::num::NonZeroU32 = std::num::NonZeroU32::new(16).unwrap();
 
             pub mod read {
-                pub use crate::utils::impls::$impl::read::{poll_read, to_vec};
+                pub use crate::utils::impls::$impl::read::{poll_read, to_vec, to_vec_chunked};
             }
 
             pub mod bufread {

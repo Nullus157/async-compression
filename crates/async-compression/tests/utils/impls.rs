@@ -39,6 +39,21 @@ pub mod futures {
             output
         }
 
+        /// Reads at most `chunk_size` bytes at a time, panics once there are more than `max_len`.
+        pub fn to_vec_chunked(read: impl AsyncRead, chunk_size: usize, max_len: usize) -> Vec<u8> {
+            let mut chunk = vec![0; chunk_size];
+            let mut output = Vec::new();
+            pin_mut!(read);
+            loop {
+                let len = block_on(read.read(&mut chunk)).unwrap();
+                if len == 0 {
+                    return output;
+                }
+                output.extend_from_slice(&chunk[..len]);
+                assert!(output.len() <= max_len, "more than {} bytes", max_len);
+            }
+        }
+
         pub fn poll_read(reader: impl AsyncRead, output: &mut [u8]) -> std::io::Result<usize> {
             pin_mut!(reader);
             block_on(reader.read(output))
@@ -119,6 +134,21 @@ pub mod tokio {
             let mut output = output.into_inner();
             output.truncate(len as usize);
             output
+        }
+
+        /// Reads at most `chunk_size` bytes at a time, panics once there are more than `max_len`.
+        pub fn to_vec_chunked(read: impl AsyncRead, chunk_size: usize, max_len: usize) -> Vec<u8> {
+            let mut chunk = vec![0; chunk_size];
+            let mut output = Vec::new();
+            pin_mut!(read);
+            loop {
+                let len = block_on(read.read(&mut chunk)).unwrap();
+                if len == 0 {
+                    return output;
+                }
+                output.extend_from_slice(&chunk[..len]);
+                assert!(output.len() <= max_len, "more than {} bytes", max_len);
+            }
         }
 
         pub fn poll_read(reader: impl AsyncRead, output: &mut [u8]) -> std::io::Result<usize> {

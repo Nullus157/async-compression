@@ -1,3 +1,4 @@
+use super::DeferredError;
 use crate::{
     codecs::EncodeV2,
     core::util::{PartialBuffer, WriteBuffer},
@@ -6,7 +7,8 @@ use std::{io::Result, ops::ControlFlow, panic::AssertUnwindSafe};
 
 #[derive(Debug)]
 enum State {
-    Encoding(usize),
+    /// Whether anything was encoded since the last flush.
+    Encoding(bool),
     Flushing,
     Finishing,
     Done,
@@ -16,32 +18,22 @@ enum State {
 #[derive(Debug)]
 pub struct Encoder {
     state: State,
-    /// Error of the inner reader which is returned after the data that was read before it.
-    reader_error: Option<AssertUnwindSafe<std::io::Error>>,
+    pub reader_error: DeferredError,
 }
 
 impl Default for Encoder {
     fn default() -> Self {
         Self {
-            state: State::Encoding(0),
-            reader_error: None,
+            state: State::Encoding(false),
+            reader_error: DeferredError::default(),
         }
     }
 }
 
 impl Encoder {
-    /// Returns `err` from this read, or from the next one if there is already some output.
-    pub fn on_reader_error(&mut self, err: std::io::Error, output: &WriteBuffer<'_>) -> Result<()> {
-        if output.written_len() > 0 {
-            self.reader_error = Some(AssertUnwindSafe(err));
-            Ok(())
-        } else {
-            Err(err)
-        }
-    }
-
-    pub fn take_reader_error(&mut self) -> Option<std::io::Error> {
-        self.reader_error.take().map(|err| err.0)
+    /// Whether a flush, the finish or an error has to be completed before polling for more data.
+    pub fn has_unfinished_work(&self) -> bool {
+        !matches!(self.state, State::Encoding(_))
     }
 
     /// `input` - should be `None` if `Poll::Pending`.
@@ -53,17 +45,15 @@ impl Encoder {
     ) -> ControlFlow<Result<()>> {
         loop {
             self.state = match &mut self.state {
-                State::Encoding(read) => match input.as_mut() {
+                State::Encoding(needs_flush) => match input.as_mut() {
                     None => {
-                        if *read == 0 {
-                            if output.written().is_empty() {
-                                // Poll for more data
-                                break;
-                            } else {
-                                return ControlFlow::Break(Ok(()));
-                            }
-                        } else {
+                        if *needs_flush {
                             State::Flushing
+                        } else if output.written().is_empty() {
+                            // Poll for more data
+                            break;
+                        } else {
+                            return ControlFlow::Break(Ok(()));
                         }
                     }
                     Some(input) => {
@@ -79,7 +69,7 @@ impl Encoder {
                                 }
                             }
 
-                            *read += input.written().len();
+                            *needs_flush |= !input.written().is_empty();
 
                             // Poll for more data
                             break;
@@ -89,7 +79,7 @@ impl Encoder {
 
                 State::Flushing => match encoder.flush(output) {
                     Ok(true) => {
-                        self.state = State::Encoding(0);
+                        self.state = State::Encoding(false);
 
                         // Poll for more data
                         break;
@@ -207,12 +197,14 @@ macro_rules! impl_encoder {
             cx: &mut Context<'_>,
             output: &mut WriteBuffer<'_>,
         ) -> Poll<Result<()>> {
-            if let Some(err) = inner.take_reader_error() {
-                return Poll::Ready(Err(err));
-            }
+            inner.reader_error.take()?;
 
-            if let ControlFlow::Break(res) = inner.do_poll_read(output, encoder, None) {
-                return Poll::Ready(res);
+            // While encoding, `None` would start a flush, which is only wanted once the reader is
+            // pending.
+            if inner.has_unfinished_work() {
+                if let ControlFlow::Break(res) = inner.do_poll_read(output, encoder, None) {
+                    return Poll::Ready(res);
+                }
             }
 
             loop {
@@ -220,7 +212,7 @@ macro_rules! impl_encoder {
                     Poll::Pending => None,
                     Poll::Ready(Ok(input)) => Some(PartialBuffer::new(input)),
                     Poll::Ready(Err(err)) => {
-                        return Poll::Ready(inner.on_reader_error(err, output))
+                        return Poll::Ready(inner.reader_error.defer(err, output))
                     }
                 };
 

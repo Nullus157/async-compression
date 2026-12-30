@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.57](https://github.com/Nullus157/async-compression/compare/async-compression-v0.4.56...async-compression-v0.4.57) - 2026-12-30
+
+### Fixed
+
+- *(bufread)* only flush encoders when the reader is pending ([#540](https://github.com/Nullus157/async-compression/pull/540))
+- *(zstd)* avoid no-progress errors when flushing the decoder ([#539](https://github.com/Nullus157/async-compression/pull/539))
+- *(bufread)* keep output produced before an error of the inner reader ([#527](https://github.com/Nullus157/async-compression/pull/527))
+
 ## [0.4.56](https://github.com/Nullus157/async-compression/compare/async-compression-v0.4.55...async-compression-v0.4.56) - 2026-12-28
 
 ### Added

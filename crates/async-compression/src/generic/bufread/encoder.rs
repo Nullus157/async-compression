@@ -1,3 +1,4 @@
+use super::DeferredError;
 use crate::{
     codecs::EncodeV2,
     core::util::{PartialBuffer, WriteBuffer},
@@ -17,15 +18,14 @@ enum State {
 #[derive(Debug)]
 pub struct Encoder {
     state: State,
-    /// Error of the inner reader which is returned after the data that was read before it.
-    reader_error: Option<AssertUnwindSafe<std::io::Error>>,
+    pub reader_error: DeferredError,
 }
 
 impl Default for Encoder {
     fn default() -> Self {
         Self {
             state: State::Encoding(false),
-            reader_error: None,
+            reader_error: DeferredError::default(),
         }
     }
 }
@@ -34,20 +34,6 @@ impl Encoder {
     /// Whether a flush, the finish or an error has to be completed before polling for more data.
     pub fn has_unfinished_work(&self) -> bool {
         !matches!(self.state, State::Encoding(_))
-    }
-
-    /// Returns `err` from this read, or from the next one if there is already some output.
-    pub fn on_reader_error(&mut self, err: std::io::Error, output: &WriteBuffer<'_>) -> Result<()> {
-        if output.written_len() > 0 {
-            self.reader_error = Some(AssertUnwindSafe(err));
-            Ok(())
-        } else {
-            Err(err)
-        }
-    }
-
-    pub fn take_reader_error(&mut self) -> Option<std::io::Error> {
-        self.reader_error.take().map(|err| err.0)
     }
 
     /// `input` - should be `None` if `Poll::Pending`.
@@ -211,9 +197,7 @@ macro_rules! impl_encoder {
             cx: &mut Context<'_>,
             output: &mut WriteBuffer<'_>,
         ) -> Poll<Result<()>> {
-            if let Some(err) = inner.take_reader_error() {
-                return Poll::Ready(Err(err));
-            }
+            inner.reader_error.take()?;
 
             // While encoding, `None` would start a flush, which is only wanted once the reader is
             // pending.
@@ -228,7 +212,7 @@ macro_rules! impl_encoder {
                     Poll::Pending => None,
                     Poll::Ready(Ok(input)) => Some(PartialBuffer::new(input)),
                     Poll::Ready(Err(err)) => {
-                        return Poll::Ready(inner.on_reader_error(err, output))
+                        return Poll::Ready(inner.reader_error.defer(err, output))
                     }
                 };
 

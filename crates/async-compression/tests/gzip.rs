@@ -412,3 +412,57 @@ fn write_decoder_inner_error_after_partial_write() {
         assert!(output == data);
     });
 }
+
+#[test]
+#[cfg(feature = "futures-io")]
+fn write_encoder_inner_error_after_partial_write() {
+    use async_compression::futures::write::GzipEncoder;
+    use futures::io::{AsyncWriteExt, Cursor};
+    use std::io::ErrorKind;
+
+    utils::block_on(async {
+        let input: Vec<u8> = (0..65_536).map(|_| rand::random()).collect();
+        for next in ["write", "empty write", "flush", "close"] {
+            let mut output = vec![0; input.len() * 2];
+            let (first, rest) = output.split_at_mut(1000);
+            let mut encoder = GzipEncoder::new(Cursor::new(first));
+            let n = encoder.write(&input).await.unwrap();
+            assert!(n > 0 && n < input.len());
+
+            // Restore space so only the deferred error can fire.
+            *encoder.get_mut() = Cursor::new(rest);
+            let result = match next {
+                "write" => encoder.write(&input[n..]).await.map(|_| ()),
+                "empty write" => encoder.write(&[]).await.map(|_| ()),
+                "flush" => encoder.flush().await,
+                "close" => encoder.close().await,
+                _ => unreachable!(),
+            };
+            assert_eq!(result.unwrap_err().kind(), ErrorKind::WriteZero);
+            assert_eq!(encoder.get_ref().position(), 0);
+
+            encoder.write_all(&input[n..]).await.unwrap();
+            encoder.close().await.unwrap();
+            let len = 1000 + encoder.into_inner().position() as usize;
+            assert!(sync::decompress(&output[..len]) == input);
+        }
+    });
+}
+
+#[test]
+#[cfg(feature = "futures-io")]
+fn write_encoder_inner_error_without_progress() {
+    use async_compression::futures::write::GzipEncoder;
+    use futures::io::{AsyncWriteExt, Cursor};
+    use std::io::ErrorKind;
+
+    utils::block_on(async {
+        let mut encoder = GzipEncoder::new(Cursor::new(&mut [][..]));
+        encoder.write_all(b"a").await.unwrap();
+        // The gzip header must be drained before the next byte can be encoded.
+        assert_eq!(
+            encoder.write(b"b").await.unwrap_err().kind(),
+            ErrorKind::WriteZero
+        );
+    });
+}

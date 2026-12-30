@@ -51,6 +51,27 @@ impl ZstdDecoder {
             needs_input: false,
         })
     }
+
+    /// Runs the decoder, returns `true` if a frame was finished.
+    ///
+    /// Without input this only writes buffered output. Once that is drained, wait for input before
+    /// calling zstd again. Repeated calls without input (e.g. while a reader is pending, or
+    /// repeated flushes) otherwise trigger its no-forward-progress error and poison the context.
+    fn run(
+        &mut self,
+        input: &mut PartialBuffer<&[u8]>,
+        output: &mut WriteBuffer<'_>,
+    ) -> Result<bool> {
+        let empty_input = input.unwritten().is_empty();
+        if empty_input && self.needs_input {
+            return Ok(false);
+        }
+        let before = output.written_len();
+        let finished = self.decoder.run(input, output)?;
+        self.needs_input =
+            empty_input && output.written_len() == before && !output.has_no_spare_space();
+        Ok(finished)
+    }
 }
 
 impl DecodeV2 for ZstdDecoder {
@@ -66,20 +87,8 @@ impl DecodeV2 for ZstdDecoder {
         input: &mut PartialBuffer<&[u8]>,
         output: &mut WriteBuffer<'_>,
     ) -> Result<bool> {
-        let empty_input = input.unwritten().is_empty();
-        // Once buffered output is drained, wait for input before calling zstd
-        // again. Repeated empty-input calls (e.g. while a reader is Pending)
-        // otherwise trigger its no-forward-progress error and poison the context.
-        if empty_input && self.needs_input {
-            return Ok(false);
-        }
-        let before = output.written_len();
-        let finished = self.decoder.run(input, output)?;
-        self.needs_input =
-            empty_input && output.written_len() == before && !output.has_no_spare_space();
-        if finished {
-            self.stream_ended = true;
-        }
+        let finished = self.run(input, output)?;
+        self.stream_ended |= finished;
         Ok(finished)
     }
 
@@ -87,15 +96,9 @@ impl DecodeV2 for ZstdDecoder {
         // Note: stream_ended is not updated here because zstd's flush only flushes
         // buffered output and doesn't indicate stream completion. Stream completion
         // is detected in decode() when status.remaining == 0.
-
-        // As in `decode`, do not call zstd again when it only waits for input.
-        if self.needs_input {
-            return Ok(true);
-        }
-        let before = output.written_len();
-        let flushed = self.decoder.flush(output)?;
-        self.needs_input = output.written_len() == before && !output.has_no_spare_space();
-        Ok(flushed)
+        self.run(&mut PartialBuffer::new(&[]), output)?;
+        // zstd doesn't tell how much output is left. Only a full buffer means there may be more.
+        Ok(self.needs_input || !output.has_no_spare_space())
     }
 
     fn finish(&mut self, output: &mut WriteBuffer<'_>) -> Result<bool> {

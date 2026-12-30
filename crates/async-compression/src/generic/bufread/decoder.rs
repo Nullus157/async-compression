@@ -1,7 +1,7 @@
-use super::DeferredError;
 use crate::{
     codecs::DecodeV2,
     core::util::{PartialBuffer, WriteBuffer},
+    generic::DeferredError,
 };
 use std::{io::Result, ops::ControlFlow, panic::AssertUnwindSafe};
 
@@ -218,7 +218,7 @@ macro_rules! impl_decoder {
                 let mut input = PartialBuffer::new(match reader.as_mut().poll_fill_buf(cx) {
                     Poll::Ready(Ok(input)) => input,
                     Poll::Ready(Err(err)) => {
-                        return Poll::Ready(inner.reader_error.defer(err, output))
+                        return Poll::Ready(inner.reader_error.defer(err, output.written_len() > 0))
                     }
                     Poll::Pending if output.written().is_empty() => return Poll::Pending,
                     _ => return Poll::Ready(Ok(())),

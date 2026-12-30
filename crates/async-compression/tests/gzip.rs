@@ -384,3 +384,31 @@ fn futures_gzip_rejects_incomplete_reserved_flags() {
         }
     }
 }
+
+#[test]
+#[cfg(feature = "tokio")]
+fn write_decoder_inner_error_after_partial_write() {
+    use async_compression::tokio::write::GzipDecoder;
+    use std::io::{Cursor, ErrorKind};
+    use tokio::io::AsyncWriteExt;
+
+    utils::block_on(async {
+        let data = vec![42; 50_000];
+        let compressed = sync::compress(&data);
+        let mut output = vec![0; data.len()];
+        let (first, rest) = output.split_at_mut(1000);
+        let mut decoder = GzipDecoder::new(Cursor::new(first));
+
+        // Filling the cursor should report the input consumed before the write error.
+        let n = decoder.write(&compressed).await.unwrap();
+        assert!(n > 0 && n < compressed.len());
+        *decoder.get_mut() = Cursor::new(rest);
+        assert_eq!(
+            decoder.flush().await.unwrap_err().kind(),
+            ErrorKind::WriteZero
+        );
+        decoder.write_all(&compressed[n..]).await.unwrap();
+        decoder.shutdown().await.unwrap();
+        assert!(output == data);
+    });
+}

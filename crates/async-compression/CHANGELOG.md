@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.58](https://github.com/Nullus157/async-compression/compare/async-compression-v0.4.57...async-compression-v0.4.58) - 2026-12-31
+
+### Fixed
+
+- *(write)* avoid duplicating input when retrying encoder writes ([#543](https://github.com/Nullus157/async-compression/pull/543))
+- *(write)* report decoder input progress before inner writer errors ([#541](https://github.com/Nullus157/async-compression/pull/541))
+
 ## [0.4.57](https://github.com/Nullus157/async-compression/compare/async-compression-v0.4.56...async-compression-v0.4.57) - 2026-12-30
 
 ### Fixed

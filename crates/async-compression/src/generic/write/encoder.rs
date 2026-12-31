@@ -1,7 +1,7 @@
 use crate::{
     codecs::EncodeV2,
     core::util::{PartialBuffer, WriteBuffer},
-    generic::write::AsyncBufWrite,
+    generic::{write::AsyncBufWrite, DeferredError},
 };
 use std::{
     io,
@@ -21,12 +21,14 @@ enum State {
 #[derive(Debug)]
 pub struct Encoder {
     state: State,
+    deferred_error: DeferredError,
 }
 
 impl Default for Encoder {
     fn default() -> Self {
         Self {
             state: State::Encoding,
+            deferred_error: DeferredError::default(),
         }
     }
 }
@@ -78,16 +80,22 @@ impl Encoder {
         writer: Pin<&mut dyn AsyncBufWrite>,
         encoder: &mut dyn EncodeV2,
     ) -> Poll<io::Result<usize>> {
+        self.deferred_error.take()?;
+
         if buf.is_empty() {
             return Poll::Ready(Ok(0));
         }
 
         let mut input = PartialBuffer::new(buf);
 
-        match self.do_poll_write(cx, &mut input, writer, encoder)? {
-            Poll::Pending if input.written().is_empty() => Poll::Pending,
-            _ => Poll::Ready(Ok(input.written().len())),
+        match self.do_poll_write(cx, &mut input, writer, encoder) {
+            Poll::Pending if input.written().is_empty() => return Poll::Pending,
+            Poll::Ready(Err(err)) => self
+                .deferred_error
+                .defer(err, !input.written().is_empty())?,
+            _ => {}
         }
+        Poll::Ready(Ok(input.written().len()))
     }
 
     pub fn do_poll_flush(
@@ -96,6 +104,8 @@ impl Encoder {
         mut writer: Pin<&mut dyn AsyncBufWrite>,
         encoder: &mut dyn EncodeV2,
     ) -> Poll<io::Result<()>> {
+        self.deferred_error.take()?;
+
         loop {
             let mut output = ready!(writer.as_mut().poll_partial_flush_buf(cx))?;
             let output = &mut output.write_buffer;
@@ -120,6 +130,8 @@ impl Encoder {
         mut writer: Pin<&mut dyn AsyncBufWrite>,
         encoder: &mut dyn EncodeV2,
     ) -> Poll<io::Result<()>> {
+        self.deferred_error.take()?;
+
         loop {
             let mut output = ready!(writer.as_mut().poll_partial_flush_buf(cx))?;
             let output = &mut output.write_buffer;

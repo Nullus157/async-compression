@@ -158,7 +158,7 @@ macro_rules! algos {
 
             /// Returns the total number of output bytes which have been produced by this compression object.
             pub fn total_out(&self) -> u64 {
-                self.inner.get_encoder_ref().get_ref().get_ref().total_out()
+                self.inner.get_encoder_ref().get_ref().total_out()
             }
         }
         { @dec }
@@ -203,7 +203,7 @@ macro_rules! algos {
 
             /// Returns the total number of output bytes which have been produced by this compression object.
             pub fn total_out(&self) -> u64 {
-                self.inner.get_encoder_ref().get_ref().get_ref().total_out()
+                self.inner.get_encoder_ref().get_ref().total_out()
             }
         }
         { @dec }

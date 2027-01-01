@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.53](https://github.com/Nullus157/async-compression/compare/compression-codecs-v0.4.52...compression-codecs-v0.4.53) - 2027-01-01
+
+### Fixed
+
+- *(lz4)* keep encoder flush pending when the output buffer is full ([#546](https://github.com/Nullus157/async-compression/pull/546))
+- *(flate)* let flushes finish with tiny output buffers ([#544](https://github.com/Nullus157/async-compression/pull/544))
+
 ## [0.4.52](https://github.com/Nullus157/async-compression/compare/compression-codecs-v0.4.51...compression-codecs-v0.4.52) - 2026-12-30
 
 ### Added

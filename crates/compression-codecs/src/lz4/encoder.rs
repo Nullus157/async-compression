@@ -241,7 +241,8 @@ impl EncodeV2 for Lz4Encoder {
 
                 State::Encoding => {
                     let len = self.write(Lz4Fn::Flush, output)?;
-                    len == 0
+                    // With a full output buffer, write can return zero without calling LZ4F_flush.
+                    len == 0 && !output.has_no_spare_space()
                 }
 
                 State::Footer => {
@@ -296,5 +297,39 @@ impl EncodeV2 for Lz4Encoder {
                 return Ok(false);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{DecodeV2, Lz4Decoder};
+
+    #[test]
+    fn flush_with_full_output() {
+        let mut encoder = Lz4Encoder::new(EncoderParams::default());
+        let mut input = PartialBuffer::new(&b"hello"[..]);
+        let mut buf = [0; 64];
+        let mut output = WriteBuffer::new_initialized(&mut buf);
+        encoder.encode(&mut input, &mut output).unwrap();
+        assert!(input.unwritten().is_empty());
+
+        assert!(!encoder
+            .flush(&mut WriteBuffer::new_initialized(&mut []))
+            .unwrap());
+        let mut byte = [0];
+        let mut partial = WriteBuffer::new_initialized(&mut byte);
+        assert!(!encoder.flush(&mut partial).unwrap());
+        assert!(partial.has_no_spare_space());
+        assert!(!encoder.flush(&mut partial).unwrap());
+        output.copy_unwritten_from(&mut PartialBuffer::new(partial.written()));
+        assert!(encoder.flush(&mut output).unwrap());
+
+        let mut decoded = [0; 64];
+        let mut decoded = WriteBuffer::new_initialized(&mut decoded);
+        Lz4Decoder::new()
+            .decode(&mut PartialBuffer::new(output.written()), &mut decoded)
+            .unwrap();
+        assert_eq!(decoded.written(), b"hello");
     }
 }

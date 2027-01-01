@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.59](https://github.com/Nullus157/async-compression/compare/async-compression-v0.4.58...async-compression-v0.4.59) - 2027-01-01
+
+### Fixed
+
+- *(flate)* let flushes finish with tiny output buffers ([#544](https://github.com/Nullus157/async-compression/pull/544))
+
 ## [0.4.58](https://github.com/Nullus157/async-compression/compare/async-compression-v0.4.57...async-compression-v0.4.58) - 2026-12-31
 
 ### Fixed

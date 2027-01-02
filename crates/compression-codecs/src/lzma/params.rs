@@ -123,6 +123,15 @@ pub struct LzmaFilters {
 }
 
 impl LzmaFilters {
+    pub(crate) fn has_lzma1(&self) -> bool {
+        self.filters.iter().any(|filter| {
+            matches!(
+                filter,
+                LzmaFilter::Lzma1(_) | LzmaFilter::Lzma1Properties(_)
+            )
+        })
+    }
+
     /// Add `LzmaFilter` to the collection
     pub fn add_filter(mut self, filter: LzmaFilter) -> Self {
         self.filters.push(filter);

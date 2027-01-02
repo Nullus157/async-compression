@@ -89,7 +89,47 @@ impl DecodeV2 for FlateDecoder {
         )? {
             Status::Ok => Ok(false),
             Status::StreamEnd => Ok(true),
-            Status::BufError => Err(io::Error::other("unexpected BufError")),
+            // The decoder may only be waiting for more output space.
+            Status::BufError if output.has_no_spare_space() => Ok(false),
+            // The decoder waits for more input.
+            Status::BufError => Err(io::Error::new(
+                io::ErrorKind::UnexpectedEof,
+                "deflate stream did not finish",
+            )),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use flate2::{write::DeflateEncoder, Compression};
+    use std::io::Write as _;
+
+    /// The input can be used up while there is still output that does not fit into the buffer.
+    #[test]
+    fn finish_with_small_output_buffers() {
+        for size in 1..2000 {
+            let data = vec![7; size];
+            let mut encoder = DeflateEncoder::new(Vec::new(), Compression::default());
+            encoder.write_all(&data).unwrap();
+            let compressed = encoder.finish().unwrap();
+
+            let mut decoder = FlateDecoder::new(false);
+            let mut input = PartialBuffer::new(&compressed[..]);
+            let mut decoded = Vec::new();
+            let mut finished = false;
+            while !finished {
+                let mut buf = [0; 16];
+                let mut output = WriteBuffer::new_initialized(&mut buf);
+                finished = if input.unwritten().is_empty() {
+                    decoder.finish(&mut output).unwrap()
+                } else {
+                    DecodeV2::decode(&mut decoder, &mut input, &mut output).unwrap()
+                };
+                decoded.extend_from_slice(output.written());
+            }
+            assert_eq!(decoded, data);
         }
     }
 }

@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.54](https://github.com/Nullus157/async-compression/compare/compression-codecs-v0.4.53...compression-codecs-v0.4.54) - 2027-01-02
+
+### Fixed
+
+- *(xz)* let Xz2Encoder flush standalone and raw LZMA1 without error ([#552](https://github.com/Nullus157/async-compression/pull/552))
+- *(flate)* handle `BufError` when finishing the decoder ([#551](https://github.com/Nullus157/async-compression/pull/551))
+
 ## [0.4.53](https://github.com/Nullus157/async-compression/compare/compression-codecs-v0.4.52...compression-codecs-v0.4.53) - 2027-01-01
 
 ### Fixed

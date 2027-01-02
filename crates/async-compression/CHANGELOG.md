@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.60](https://github.com/Nullus157/async-compression/compare/async-compression-v0.4.59...async-compression-v0.4.60) - 2027-01-02
+
+### Fixed
+
+- *(flate)* handle `BufError` when finishing the decoder ([#551](https://github.com/Nullus157/async-compression/pull/551))
+
 ## [0.4.59](https://github.com/Nullus157/async-compression/compare/async-compression-v0.4.58...async-compression-v0.4.59) - 2027-01-01
 
 ### Fixed

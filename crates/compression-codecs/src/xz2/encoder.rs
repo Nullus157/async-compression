@@ -17,7 +17,7 @@ use crate::{
 /// Xz2 encoding stream
 pub struct Xz2Encoder {
     stream: Stream,
-    params: LzmaEncoderParams,
+    flush_action: Option<Action>,
 }
 
 impl fmt::Debug for Xz2Encoder {
@@ -31,9 +31,18 @@ impl TryFrom<LzmaEncoderParams> for Xz2Encoder {
 
     fn try_from(params: LzmaEncoderParams) -> Result<Self, Self::Error> {
         let stream = Stream::try_from(&params)?;
+        let flush_action = match &params {
+            // LZMA1 cannot be flushed before finishing the stream.
+            LzmaEncoderParams::Lzma { .. } => None,
+            LzmaEncoderParams::Raw { filters } if filters.has_lzma1() => None,
+            // Multi-threaded streams don't support SyncFlush, use FullFlush instead
+            #[cfg(feature = "xz-parallel")]
+            LzmaEncoderParams::MultiThread { .. } => Some(Action::FullFlush),
+            _ => Some(Action::SyncFlush),
+        };
         Ok(Self {
             stream,
-            params: params.clone(),
+            flush_action,
         })
     }
 }
@@ -90,11 +99,8 @@ impl EncodeV2 for Xz2Encoder {
     }
 
     fn flush(&mut self, output: &mut WriteBuffer<'_>) -> io::Result<bool> {
-        let action = match &self.params {
-            // Multi-threaded streams don't support SyncFlush, use FullFlush instead
-            #[cfg(feature = "xz-parallel")]
-            LzmaEncoderParams::MultiThread { builder: _ } => Action::FullFlush,
-            _ => Action::SyncFlush,
+        let Some(action) = self.flush_action else {
+            return Ok(true);
         };
 
         process_stream(
@@ -118,6 +124,34 @@ impl EncodeV2 for Xz2Encoder {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lzma1_flush_is_a_no_op() {
+        use crate::lzma::params::{LzmaFilter, LzmaFilters};
+
+        let raw = |filter| {
+            let filters = LzmaFilters::default().add_filter(filter);
+            Xz2Encoder::try_from(LzmaEncoderParams::Raw { filters }).unwrap()
+        };
+        let options = LzmaOptions::default().preset(1);
+        for (mut encoder, should_write) in [
+            (Xz2Encoder::new(Xz2FileFormat::Lzma, Level::Fastest), false),
+            (raw(LzmaFilter::Lzma1(options.clone())), false),
+            (raw(LzmaFilter::Lzma2(options)), true),
+        ] {
+            let mut buf = [0; 128];
+            let mut output = WriteBuffer::new_initialized(&mut buf);
+            for chunk in [b"abc", b"def"] {
+                let mut input = PartialBuffer::new(&chunk[..]);
+                encoder.encode(&mut input, &mut output).unwrap();
+                assert!(input.unwritten().is_empty());
+                let len = output.written().len();
+                assert!(encoder.flush(&mut output).unwrap());
+                assert_eq!(output.written().len() > len, should_write);
+            }
+            assert!(encoder.finish(&mut output).unwrap());
+        }
+    }
 
     /// Calling the encoder repeatedly without any input or without any output space is not an
     /// error, the encoder just waits for more of either.
